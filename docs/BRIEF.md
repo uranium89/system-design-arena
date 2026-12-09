@@ -111,6 +111,8 @@ Common facts: `media` toggles CDN offload; `concurrent` is only used by mission 
 | 4 | `m4` | Realtime Chat | 1,000 | 0.50 | 3× | $3,400 | 150ms | no | 20,000 |
 | 5 | `m5` | Global Search | 4,000 | 0.90 | 4× | $5,000 | 500ms | no | — |
 
+Par spend (full efficiency): M1 $1,400 · M2 $1,700 · M3 $3,450 · M4 $2,800 · M5 $4,050.
+
 ### Mission requirements
 
 Every requirement is pass/fail and equally weighted inside the 80-point requirement score.
@@ -146,11 +148,16 @@ Reference solution: `lb, app×8, cache, sql, replica, search, queue, worker` = $
 
 ```
 requirementPoints = 80 × (passed checks / total checks)
-efficiencyPoints  = round(20 × max(0, budget − cost) / budget)
+efficiencyPoints  = round(20 × clamp((budget − cost) / (budget − parCost), 0, 1))
 score             = round(requirementPoints + efficiencyPoints)   // 0–100
 passed            = every check passes
 stars             = passed ? (score >= 90 ? 3 : 2) : 0
 ```
+
+`parCost` is the reference build's monthly cost: the spend target that earns full efficiency.
+A build cheaper than par still earns the full 20 points. An empty build scores 0, regardless of
+the budget check. All five reference builds therefore score 100 and three stars; any valid build
+that spends above par scores below 90 and earns two.
 
 A mission unlocks the next one only when `passed` is true. Best score and stars persist.
 Failure is informative, never punitive: the debrief names the metric, the target, and the miss.
