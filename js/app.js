@@ -1817,7 +1817,7 @@
   }
 
   function animateScore(node, target) {
-    if (reduceMotion.matches) {
+    if (reduceMotion.matches || document.hidden) {
       node.textContent = String(target);
       return;
     }
