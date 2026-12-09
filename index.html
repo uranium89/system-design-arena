@@ -32,12 +32,13 @@
           <div class="select-head-row">
             <div>
               <h1 class="screen-title" id="select-title">Missions</h1>
-              <p class="select-sub">Five systems. Five ways to fall over.</p>
+              <p class="select-sub">Ten systems. Ten ways to fall over.</p>
             </div>
-            <p class="select-stars" id="select-stars" aria-label="0 of 15 stars">
-              <span class="stars" aria-hidden="true">☆☆☆☆☆</span>
-              <span class="select-stars-label">0 / 15 STARS</span>
-            </p>
+            <div class="select-stars" id="select-stars" aria-label="0 of 30 stars">
+              <span class="stars" aria-hidden="true">☆☆☆☆☆☆☆☆☆☆</span>
+              <span class="select-stars-label">0 / 30 STARS</span>
+              <span class="select-insight" id="select-insight" hidden></span>
+            </div>
           </div>
         </header>
 
@@ -60,6 +61,7 @@
         <div class="panel-scroll brief-scroll" id="brief-scroll">
           <p class="eyebrow" id="brief-index">MISSION 01</p>
           <h1 class="mission-title" id="mission-title">—</h1>
+          <div class="tag-row brief-patterns" id="brief-patterns" aria-label="Architecture patterns"></div>
 
           <div class="brief-copy">
             <p class="brief-narrative is-clamped" id="brief-narrative"></p>
@@ -70,15 +72,28 @@
           <p class="fact-note" id="fact-note"></p>
 
           <section class="checklist-block" aria-labelledby="checklist-head">
-            <button class="block-head checklist-toggle" id="checklist-toggle" type="button" aria-expanded="true" aria-controls="checklist-body">
-              <span class="block-title" id="checklist-head">Requirements</span>
-              <span class="block-meta" id="checklist-summary">0/4 passing</span>
-              <span class="caret" aria-hidden="true"></span>
-            </button>
+            <div class="block-head checklist-head">
+              <button class="checklist-toggle" id="checklist-toggle" type="button" aria-expanded="true" aria-controls="checklist-body">
+                <span class="block-title" id="checklist-head">Requirements</span>
+                <span class="block-meta" id="checklist-summary">0/4 passing</span>
+                <span class="caret" aria-hidden="true"></span>
+              </button>
+              <button class="hint-btn" id="hint-btn" type="button" aria-haspopup="dialog">HINT</button>
+              <span class="visually-hidden" id="hint-note">No failing checks to hint on.</span>
+            </div>
             <div class="checklist-body" id="checklist-body">
               <div class="visually-hidden" id="checklist-live" role="status" aria-live="polite"></div>
               <ul class="checklist" id="checklist"></ul>
             </div>
+          </section>
+
+          <section class="predict-block" id="predict-block" hidden aria-labelledby="predict-head">
+            <div class="predict-head">
+              <h2 class="predict-title" id="predict-head">PREDICT THE FIRST FAILURE</h2>
+              <button class="predict-clear" id="predict-clear" type="button" hidden>Clear</button>
+            </div>
+            <p class="predict-helper" id="predict-helper">Which check fails first?</p>
+            <div class="predict-rows" id="predict-rows" role="radiogroup" aria-labelledby="predict-head"></div>
           </section>
         </div>
 
@@ -90,7 +105,7 @@
 
       <section class="canvas-panel" aria-label="Architecture canvas">
         <div class="canvas-head">
-          <h2 class="block-title">Architecture</h2>
+          <h2 class="block-title" id="canvas-title" tabindex="-1">Architecture</h2>
           <span class="block-meta" id="canvas-meta"></span>
         </div>
 
