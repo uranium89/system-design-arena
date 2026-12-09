@@ -6,7 +6,7 @@ A static browser game for software engineers and architects. Read the mission, b
 build an architecture across edge, compute, and data lanes, then run a deterministic traffic
 simulation. Every requirement is checked and explained. Ten missions, three stars each, no account.
 
-**Live:** https://system-design-arena-six.vercel.app
+**Live:** https://system-design-arena-six.vercel.app · **Latest release:** v1.2.0
 
 ## What is in the game
 
@@ -56,6 +56,8 @@ docs/               sprint briefs, product, architecture, design, QA, operations
 
 - [Sprint 1 brief](docs/BRIEF.md): component economy, formulas, first five missions
 - [Sprint 2 brief](docs/sprint-2/BRIEF.md): fix, prediction, hints, missions 6 to 10
+- [Sprint 3 brief](docs/sprint-3/BRIEF.md): stress test, hard mode, clean runs, mastery
+- [v1.2.0 release](docs/release/v1.2.0.md): latest shipped feature set and verification
 - [Product](docs/product/): PRD and stories
 - [Architecture](docs/architecture/): module boundaries and engine contract
 - [Design](docs/design/): UI and interaction spec
