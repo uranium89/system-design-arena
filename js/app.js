@@ -54,6 +54,20 @@
     COMP[component.id] = component;
   });
 
+  var HARD = { traffic: 1.2, budget: 1.1 };
+
+  var SKILLS = [
+    { id: 'caching', label: 'CACHING', patterns: ['cache-aside', 'read-scaling'] },
+    { id: 'edge', label: 'EDGE', patterns: ['cdn', 'media'] },
+    { id: 'async', label: 'ASYNC', patterns: ['async', 'queue', 'fan-out', 'burst'] },
+    {
+      id: 'reliability',
+      label: 'RELIABILITY',
+      patterns: ['ha', 'replication', 'transactions', 'rate-limiting', 'geo', 'websockets', 'presence']
+    },
+    { id: 'search', label: 'SEARCH', patterns: ['search', 'indexing'] }
+  ];
+
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   var mobileMq = window.matchMedia('(max-width: 767px)');
 
@@ -68,6 +82,7 @@
     mission: 0,
     build: {},
     builds: {},
+    fixedBuilds: {},
     ran: {},
     selected: null,
     recentAdd: null,
@@ -77,6 +92,8 @@
     preview: null,
     prediction: null,
     assisted: false,
+    fixUsed: false,
+    hard: false,
     runPrediction: null,
     runBuild: {},
     briefExpanded: false,
@@ -171,7 +188,13 @@
   // ------------------------------------------------------------------ storage
 
   function loadProgress() {
-    var clean = { seen: false, best: {}, insight: { correct: 0, total: 0 } };
+    var clean = {
+      seen: false,
+      best: {},
+      insight: { correct: 0, total: 0 },
+      clean: {},
+      hard: {}
+    };
     try {
       var raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return clean;
@@ -194,6 +217,14 @@
           passed: entry.passed === true || stars > 0
         };
       });
+      LEVELS.forEach(function (level) {
+        if (parsed.clean && parsed.clean[level.id] === true) {
+          clean.clean[level.id] = true;
+        }
+        if (parsed.hard && parsed.hard[level.id] === true) {
+          clean.hard[level.id] = true;
+        }
+      });
       var insight = parsed.insight;
       if (insight && typeof insight === 'object') {
         var correct = Number(insight.correct);
@@ -208,7 +239,7 @@
         }
       }
     } catch (err) {
-      return { seen: false, best: {}, insight: { correct: 0, total: 0 } };
+      return { seen: false, best: {}, insight: { correct: 0, total: 0 }, clean: {}, hard: {} };
     }
     return clean;
   }
@@ -221,7 +252,9 @@
           version: 1,
           seen: progress.seen,
           best: progress.best,
-          insight: progress.insight
+          insight: progress.insight,
+          clean: progress.clean,
+          hard: progress.hard
         })
       );
     } catch (err) {
@@ -251,8 +284,59 @@
 
   // ------------------------------------------------------------------ state helpers
 
+  function buildKey(id, hard) {
+    return id + (hard ? ':hard' : '');
+  }
+
+  function hardLevel(base) {
+    var requirements = (base.requirements || []).map(function (requirement) {
+      var copy = {};
+      Object.keys(requirement).forEach(function (key) {
+        copy[key] = requirement[key];
+      });
+      copy.conditions = (requirement.conditions || []).map(function (condition) {
+        var next = {};
+        Object.keys(condition).forEach(function (key) {
+          next[key] = condition[key];
+        });
+        if (next.metric === 'cost' && typeof next.target === 'number') {
+          next.target = Math.round(next.target * HARD.budget);
+        }
+        return next;
+      });
+      return copy;
+    });
+
+    var level = {};
+    Object.keys(base).forEach(function (key) {
+      level[key] = base[key];
+    });
+    level.baseRps = base.baseRps * HARD.traffic;
+    level.budget = Math.round(base.budget * HARD.budget);
+    level.requirements = requirements;
+    level.hard = true;
+    return level;
+  }
+
   function currentLevel() {
-    return LEVELS[state.mission];
+    var base = LEVELS[state.mission];
+    return state.hard ? hardLevel(base) : base;
+  }
+
+  function cleanCount() {
+    return LEVELS.filter(function (level) {
+      return progress.clean[level.id] === true;
+    }).length;
+  }
+
+  function isCleanRun(result, level) {
+    return (
+      result.passed &&
+      !state.assisted &&
+      !state.fixUsed &&
+      !state.hard &&
+      result.metrics.cost <= level.parCost
+    );
   }
 
   function countOf(id) {
@@ -454,6 +538,14 @@
     starsStat2.textContent = starGlyphs(stars);
     stats.appendChild(starsStat2);
 
+    if (state.hard) {
+      var hardChip = document.createElement('span');
+      hardChip.className = 'hard-chip';
+      hardChip.textContent = 'HARD';
+      hardChip.setAttribute('aria-label', 'Hard mode active');
+      stats.appendChild(hardChip);
+    }
+
     if (state.assisted) {
       var chip = document.createElement('span');
       chip.className = 'assisted-chip';
@@ -524,6 +616,23 @@
       }
 
       foot.appendChild(footText);
+
+      var badges = document.createElement('span');
+      badges.className = 'mc-badges';
+      if (progress.clean[level.id] === true) {
+        var cleanBadge = document.createElement('span');
+        cleanBadge.className = 'mc-badge is-clean';
+        cleanBadge.textContent = 'CLEAN';
+        badges.appendChild(cleanBadge);
+      }
+      if (progress.hard[level.id] === true) {
+        var hardBadge = document.createElement('span');
+        hardBadge.className = 'mc-badge is-hard';
+        hardBadge.textContent = 'HARD';
+        badges.appendChild(hardBadge);
+      }
+      if (badges.childNodes.length) foot.appendChild(badges);
+
       foot.appendChild(starsEl(best ? best.stars : 0, 'mc-stars'));
 
       card.appendChild(indexEl);
@@ -540,10 +649,14 @@
             LEVELS[index - 1].title + ' to unlock.'
         );
       } else {
+        var badgeText = '';
+        if (progress.clean[level.id] === true) badgeText += ' Clean run.';
+        if (progress.hard[level.id] === true) badgeText += ' Hard mode cleared.';
         card.setAttribute(
           'aria-label',
           'Mission ' + pad2(level.number) + ', ' + level.title + '. ' +
             (best && best.score > 0 ? 'Best score ' + best.score + ', ' + best.stars + ' of 3 stars.' : 'Ready to play.') +
+            badgeText +
             ' ' + limbless(meta.textContent) + '.'
         );
         card.addEventListener('click', function () {
@@ -601,7 +714,81 @@
       cleared === 0
         ? 'No missions cleared yet.'
         : cleared + ' of ' + LEVELS.length + ' missions cleared · ' +
-          totalStars() + ' of ' + MAX_STARS + ' stars';
+          cleanCount() + ' clean · ' + totalStars() + ' of ' + MAX_STARS + ' stars';
+
+    renderMastery();
+  }
+
+  function renderMastery() {
+    var host = els.mastery;
+    if (!host) return;
+    clear(host);
+
+    var head = document.createElement('div');
+    head.className = 'mastery-head';
+
+    var title = document.createElement('span');
+    title.className = 'mastery-title';
+    title.textContent = 'MASTERY';
+
+    var count = document.createElement('span');
+    count.className = 'mastery-count';
+    count.textContent = 'CLEAN ' + cleanCount() + ' / ' + LEVELS.length;
+
+    head.appendChild(title);
+    head.appendChild(count);
+    host.appendChild(head);
+
+    var list = document.createElement('div');
+    list.className = 'mastery-list';
+
+    SKILLS.forEach(function (skill) {
+      var missions = LEVELS.filter(function (level) {
+        return (level.patterns || []).some(function (pattern) {
+          return skill.patterns.indexOf(pattern) !== -1;
+        });
+      });
+      var done = missions.filter(function (level) {
+        return progress.clean[level.id] === true;
+      }).length;
+      var pct = missions.length ? Math.round((done / missions.length) * 100) : 0;
+
+      var item = document.createElement('div');
+      item.className = 'mastery-item';
+      item.setAttribute(
+        'aria-label',
+        skill.label.charAt(0) + skill.label.slice(1).toLowerCase() + ', ' +
+          done + ' of ' + missions.length + ' missions clean'
+      );
+
+      var row = document.createElement('div');
+      row.className = 'mastery-row';
+
+      var label = document.createElement('span');
+      label.className = 'mastery-label';
+      label.textContent = skill.label;
+
+      var value = document.createElement('span');
+      value.className = 'mastery-value';
+      value.textContent = done + '/' + missions.length;
+
+      row.appendChild(label);
+      row.appendChild(value);
+
+      var track = document.createElement('div');
+      track.className = 'mastery-track';
+      track.setAttribute('aria-hidden', 'true');
+      var fill = document.createElement('div');
+      fill.className = 'mastery-fill';
+      fill.style.width = pct + '%';
+      track.appendChild(fill);
+
+      item.appendChild(row);
+      item.appendChild(track);
+      list.appendChild(item);
+    });
+
+    host.appendChild(list);
   }
 
   function limbless(text) {
@@ -610,18 +797,20 @@
 
   // ------------------------------------------------------------------ mission screen
 
-  function startMission(index) {
+  function startMission(index, options) {
     if (!isUnlocked(index)) return;
+    options = options || {};
 
     if (state.screen === 'mission') {
-      state.builds[currentLevel().id] = copyBuild(state.build);
+      state.builds[buildKey(currentLevel().id, state.hard)] = copyBuild(state.build);
     }
 
     closeModal();
 
     state.screen = 'mission';
     state.mission = index;
-    state.build = copyBuild(state.builds[LEVELS[index].id] || {});
+    state.hard = options.hard === true;
+    state.build = options.reset ? {} : copyBuild(state.builds[buildKey(LEVELS[index].id, state.hard)] || {});
     state.selected = null;
     state.recentAdd = null;
     state.result = null;
@@ -630,6 +819,7 @@
     state.pendingRemove = false;
     state.briefExpanded = false;
     state.checklistCollapsed = false;
+    state.fixUsed = !!state.fixedBuilds[buildKey(LEVELS[index].id, state.hard)];
     freshAttempt();
     state.libraryCollapsed = {
       edge: false,
@@ -646,10 +836,15 @@
     els.canvasScroll.classList.remove('is-live');
     els.canvasPanel.setAttribute('aria-busy', 'false');
 
-    state.builds[LEVELS[index].id] = copyBuild(state.build);
+    state.builds[buildKey(LEVELS[index].id, state.hard)] = copyBuild(state.build);
 
     renderMission();
     renderTopbar();
+
+    if (state.hard) {
+      els.resultStatus.textContent =
+        'Hard mode. Traffic plus 20 percent, budget plus 10 percent. Build cleared.';
+    }
 
     els.missionTitle.setAttribute('tabindex', '-1');
     els.missionTitle.focus({ preventScroll: true });
@@ -659,12 +854,35 @@
     if (els.canvasScroll) els.canvasScroll.scrollTop = 0;
   }
 
+  function toggleHardMode() {
+    if (state.sim) return;
+    var level = LEVELS[state.mission];
+    var best = progress.best[level.id];
+    if (!best || !best.passed) return;
+
+    state.hard = !state.hard;
+    state.build = {};
+    state.builds[buildKey(level.id, true)] = {};
+    state.builds[buildKey(level.id, false)] = {};
+    state.fixedBuilds[buildKey(level.id, true)] = false;
+    state.fixedBuilds[buildKey(level.id, false)] = false;
+    state.ran[level.id] = false;
+    state.fixUsed = false;
+    freshAttempt();
+    renderMission();
+
+    els.resultStatus.textContent = state.hard
+      ? 'Hard mode on. Traffic increased by 20 percent, budget by 10 percent. Build cleared.'
+      : 'Standard mode on. Build cleared.';
+  }
+
   function goSelect() {
     if (state.screen === 'mission') {
-      state.builds[currentLevel().id] = copyBuild(state.build);
+      state.builds[buildKey(currentLevel().id, state.hard)] = copyBuild(state.build);
     }
     closeModal();
     state.screen = 'select';
+    state.hard = false;
     state.sim = null;
     state.result = null;
     state.selected = null;
@@ -686,8 +904,26 @@
   function renderMission() {
     var level = currentLevel();
 
-    els.briefIndex.textContent = 'MISSION ' + pad2(level.number);
+    els.briefIndex.textContent = 'MISSION ' + pad2(level.number) + (state.hard ? ' · HARD' : '');
     els.missionTitle.textContent = level.title;
+
+    var best = progress.best[level.id];
+    var canHard = !!(best && best.passed);
+    els.hardToggle.hidden = !canHard;
+    els.hardToggle.setAttribute('aria-pressed', String(state.hard));
+    els.hardToggle.classList.toggle('is-on', state.hard);
+    if (els.hardToggleLabel) {
+      els.hardToggleLabel.textContent = state.hard
+        ? 'HARD MODE ON · +20% TRAFFIC'
+        : 'HARD MODE · +20% TRAFFIC';
+    }
+    els.hardToggle.setAttribute(
+      'aria-label',
+      state.hard
+        ? 'Hard mode is on. Traffic plus 20 percent, budget plus 10 percent. Activate to return to standard mode.'
+        : 'Play this mission in hard mode. Traffic plus 20 percent, budget plus 10 percent.'
+    );
+
     renderPatternTags(els.briefPatterns, level.patterns);
     els.briefNarrative.textContent = level.narrative;
     els.briefNarrative.classList.add('is-clamped');
@@ -697,6 +933,7 @@
     els.briefMore.hidden = false;
 
     var noteBits = [];
+    if (state.hard) noteBits.push('HARD MODE · +20% TRAFFIC · +10% BUDGET');
     if (level.media) noteBits.push('MEDIA TRAFFIC · CDN OFFLOADS ORIGIN');
     if (level.concurrent) noteBits.push(fmtNumber(level.concurrent) + ' CONCURRENT CONNECTIONS');
     if (!noteBits.length) noteBits.push('READ-HEAVY TRAFFIC PROFILE');
@@ -1416,6 +1653,8 @@
       stars: Math.max(previous.stars, stars),
       passed: previous.passed || result.passed
     };
+    if (isCleanRun(result, level)) progress.clean[level.id] = true;
+    if (state.hard && result.passed) progress.hard[level.id] = true;
     saveProgress();
 
     renderChecklist(result);
@@ -1460,6 +1699,7 @@
     var stars = displayStars(result);
     var runBuild = state.runBuild && Object.keys(state.runBuild).length ? state.runBuild : state.build;
     var fix = !result.passed ? ENGINE.suggestFix(level, runBuild, COMPONENTS) : null;
+    var clean = isCleanRun(result, level);
 
     var layer = document.createElement('div');
     layer.className = 'modal-layer is-debrief';
@@ -1550,6 +1790,13 @@
       scoreSide.appendChild(assistedLabel);
     }
 
+    if (clean) {
+      var cleanLabel = document.createElement('span');
+      cleanLabel.className = 'clean-label';
+      cleanLabel.textContent = 'CLEAN RUN · NO HINTS · AT OR UNDER PAR';
+      scoreSide.appendChild(cleanLabel);
+    }
+
     scoreRow.appendChild(scoreLabel);
     scoreRow.appendChild(scoreValue);
     scoreRow.appendChild(scoreDenom);
@@ -1634,6 +1881,15 @@
     retry.textContent = 'Run it again';
     retry.addEventListener('click', retryRun);
 
+    var hardReplay = document.createElement('button');
+    hardReplay.type = 'button';
+    hardReplay.className = 'btn btn-ghost';
+    hardReplay.textContent = 'Replay on hard';
+    hardReplay.addEventListener('click', function () {
+      closeModal();
+      startMission(index, { hard: true, reset: true });
+    });
+
     var next = document.createElement('button');
     next.type = 'button';
     next.className = 'btn btn-primary';
@@ -1667,6 +1923,7 @@
     });
 
     actions.appendChild(retry);
+    if (result.passed && !state.hard) actions.appendChild(hardReplay);
     actions.appendChild(next);
     actions.appendChild(back);
 
@@ -1675,6 +1932,7 @@
     if (predictionRow) panel.appendChild(predictionRow);
     panel.appendChild(scoreRow);
     if (fix && fix.found) panel.appendChild(buildFixCard(fix, result, level));
+    if (result.passed) panel.appendChild(buildStressCard(runBuild, level));
     panel.appendChild(checksSection);
     panel.appendChild(lessonSection);
     panel.appendChild(actions);
@@ -1684,6 +1942,79 @@
 
     openModal(layer, { closable: false, focus: verdict });
     animateScore(scoreValue, result.score);
+  }
+
+  function buildStressCard(runBuild, level) {
+    var card = document.createElement('section');
+    card.className = 'stress-card';
+    card.setAttribute('aria-label', 'Stress test');
+
+    var eyebrow = document.createElement('p');
+    eyebrow.className = 'fix-eyebrow';
+    eyebrow.textContent = 'STRESS TEST';
+
+    var copy = document.createElement('p');
+    copy.className = 'stress-copy';
+    copy.textContent = 'No score. Push the same build past the mission and find the first thing that breaks.';
+
+    var buttons = document.createElement('div');
+    buttons.className = 'stress-buttons';
+    buttons.setAttribute('role', 'group');
+    buttons.setAttribute('aria-label', 'Stress scenarios');
+
+    var output = document.createElement('p');
+    output.className = 'stress-result';
+    output.setAttribute('role', 'status');
+    output.setAttribute('aria-live', 'polite');
+    output.textContent = 'Pick a scenario.';
+
+    var modes = [
+      { id: 'traffic2', label: '2× traffic', baseRps: level.baseRps * 2 },
+      { id: 'traffic5', label: '5× traffic', baseRps: level.baseRps * 5 },
+      { id: 'burst', label: 'Burst +50%', burst: level.burst * 1.5 }
+    ];
+
+    modes.forEach(function (mode) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-ghost btn-small stress-btn';
+      button.textContent = mode.label;
+      button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', function () {
+        Array.prototype.forEach.call(buttons.children, function (other) {
+          other.classList.toggle('is-active', other === button);
+          other.setAttribute('aria-pressed', String(other === button));
+        });
+
+        var stressed = {};
+        Object.keys(level).forEach(function (key) {
+          stressed[key] = level[key];
+        });
+        if (typeof mode.baseRps === 'number') stressed.baseRps = mode.baseRps;
+        if (typeof mode.burst === 'number') stressed.burst = mode.burst;
+
+        var result = ENGINE.evaluate(stressed, runBuild, COMPONENTS);
+        output.className = 'stress-result ' + (result.passed ? 'is-pass' : 'is-fail');
+        if (result.passed) {
+          output.textContent = 'SURVIVES ' + mode.label.toUpperCase() + ' · ' +
+            result.checks.length + '/' + result.checks.length + ' checks · p99 ' +
+            fmtNumber(result.metrics.p99) + ' ms';
+        } else {
+          var first = result.checks.filter(function (check) {
+            return !check.pass;
+          })[0];
+          output.textContent = 'FAILS ' + mode.label.toUpperCase() + ' · ' +
+            (first ? first.label + ' ' + formatCheckValue(first) : 'first check failed');
+        }
+      });
+      buttons.appendChild(button);
+    });
+
+    card.appendChild(eyebrow);
+    card.appendChild(copy);
+    card.appendChild(output);
+    card.appendChild(buttons);
+    return card;
   }
 
   function buildFixCard(fix, result, level) {
@@ -1783,6 +2114,8 @@
         state.build[addition.id] = (state.build[addition.id] || 0) + addition.count;
       });
       state.result = null;
+      state.fixUsed = true;
+      state.fixedBuilds[buildKey(currentLevel().id, state.hard)] = true;
       clearPrediction(false);
       state.runPrediction = null;
       state.recentAdd = fix.additions.length ? fix.additions[0].id : null;
@@ -2150,7 +2483,8 @@
     var stepsCopy = [
       'Read the brief. Know the traffic, the budget, the checks.',
       'Buy components. Every purchase moves the telemetry.',
-      'Run it. The debrief names what broke and why.'
+      'Run it. The debrief names what broke and why.',
+      'After a pass, stress the build, replay on hard, or chase a clean run.'
     ];
 
     stepsCopy.forEach(function (copy, index) {
@@ -2236,8 +2570,15 @@
       } catch (err) {
         /* ignore unavailable storage */
       }
-      progress = { seen: false, best: {}, insight: { correct: 0, total: 0 } };
+      progress = {
+        seen: false,
+        best: {},
+        insight: { correct: 0, total: 0 },
+        clean: {},
+        hard: {}
+      };
       state.builds = {};
+      state.fixedBuilds = {};
       state.ran = {};
       state.build = {};
       state.result = null;
@@ -2301,6 +2642,7 @@
     els.howtoBtn.addEventListener('click', openHowTo);
     els.resetBtn.addEventListener('click', openReset);
     els.runBtn.addEventListener('click', runSimulation);
+    els.hardToggle.addEventListener('click', toggleHardMode);
     els.simSkip.addEventListener('click', finishSimulation);
     els.hintBtn.addEventListener('click', openHints);
     els.predictClear.addEventListener('click', function () {
@@ -2401,6 +2743,7 @@
       selectStars: $('select-stars'),
       selectInsight: $('select-insight'),
       missionGrid: $('mission-grid'),
+      mastery: $('mastery'),
       selectNote: $('select-note'),
       howtoBtn: $('howto-btn'),
       resetBtn: $('reset-btn'),
@@ -2408,6 +2751,8 @@
       missionTitle: $('mission-title'),
       briefIndex: $('brief-index'),
       briefPatterns: $('brief-patterns'),
+      hardToggle: $('hard-toggle'),
+      hardToggleLabel: $('hard-toggle-label'),
       briefNarrative: $('brief-narrative'),
       briefMore: $('brief-more'),
       briefCopy: document.querySelector('.brief-copy'),

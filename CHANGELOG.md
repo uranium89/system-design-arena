@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Stress test in every passing debrief: 2x traffic, 5x traffic, and a 50% burst against the
+  same build, with the first failing check and its numbers.
+- Hard mode for every cleared mission: 20% more traffic and a 10% larger budget, with a
+  persistent HARD badge after a pass.
+- Clean-run tracking: pass with no hints, no applied fix, and at or below par.
+- Mastery strip for caching, edge, async, reliability, and search, driven by clean runs.
+- Local progress schema now stores `clean` and `hard` flags without a version bump.
 - MIT license.
 - Contributing guide, security policy, and code of conduct.
 - README refreshed for the ten-mission v1.1.0 game, live URL, project layout, and license.

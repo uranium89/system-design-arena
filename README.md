@@ -15,7 +15,10 @@ simulation. Every requirement is checked and explained. Ten missions, three star
 - Fix-the-miss: a failed run shows the cheapest component change and can apply it and rerun.
 - Predict-the-bottleneck: guess the first failure before launch and track your accuracy.
 - Three hint tiers, with the 3-star ceiling locked when you use one.
-- Local progress, best scores, and prediction accuracy in `localStorage`.
+- Stress test: after a pass, rerun the same build at 2x traffic, 5x traffic, or a 50% burst.
+- Hard mode: replay any cleared mission with 20% more traffic and a 10% larger budget.
+- Clean runs and mastery: finish a mission with no hints, no fix, and at or below par to fill the caching, edge, async, reliability, and search tracks.
+- Local progress, best scores, clean runs, hard clears, and prediction accuracy in `localStorage`.
 
 ## Run locally
 
