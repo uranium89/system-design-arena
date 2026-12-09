@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>System Design Arena</title>
+  <meta name="description" content="Traffic is the enemy. Budget is the constraint. Design the system that survives.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <button class="brand" id="brand-home" type="button" aria-label="System Design Arena — back to mission select">
+        <span class="brand-glyph" aria-hidden="true">SDA</span>
+        <span class="brand-name">SYSTEM DESIGN ARENA</span>
+      </button>
+      <p class="topbar-crumb" id="topbar-crumb">MISSION CONTROL</p>
+      <div class="topbar-stats" id="topbar-stats"></div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+
+    <section class="view view-select" id="screen-select" aria-labelledby="select-title">
+      <div class="select-wrap">
+        <header class="select-head">
+          <p class="eyebrow">SDA // MISSION CONTROL</p>
+          <div class="select-head-row">
+            <div>
+              <h1 class="screen-title" id="select-title">Missions</h1>
+              <p class="select-sub">Five systems. Five ways to fall over.</p>
+            </div>
+            <p class="select-stars" id="select-stars" aria-label="0 of 15 stars">
+              <span class="stars" aria-hidden="true">☆☆☆☆☆</span>
+              <span class="select-stars-label">0 / 15 STARS</span>
+            </p>
+          </div>
+        </header>
+
+        <div class="mission-grid" id="mission-grid"></div>
+
+        <footer class="select-foot">
+          <p class="select-note" id="select-note">No missions cleared yet.</p>
+          <div class="select-actions">
+            <button class="btn btn-ghost" id="howto-btn" type="button">How to play</button>
+            <button class="btn btn-ghost" id="reset-btn" type="button">Reset progress</button>
+            <p class="select-hint">Progress saved on this device</p>
+          </div>
+        </footer>
+      </div>
+    </section>
+
+    <section class="view view-mission" id="screen-mission" hidden aria-label="Mission console">
+
+      <aside class="brief-panel" aria-labelledby="mission-title">
+        <div class="panel-scroll brief-scroll" id="brief-scroll">
+          <p class="eyebrow" id="brief-index">MISSION 01</p>
+          <h1 class="mission-title" id="mission-title">—</h1>
+
+          <div class="brief-copy">
+            <p class="brief-narrative is-clamped" id="brief-narrative"></p>
+            <button class="link-btn brief-more" id="brief-more" type="button" aria-expanded="false" aria-controls="brief-narrative">Read full brief</button>
+          </div>
+
+          <div class="facts" id="traffic-facts" aria-label="Traffic facts"></div>
+          <p class="fact-note" id="fact-note"></p>
+
+          <section class="checklist-block" aria-labelledby="checklist-head">
+            <button class="block-head checklist-toggle" id="checklist-toggle" type="button" aria-expanded="true" aria-controls="checklist-body">
+              <span class="block-title" id="checklist-head">Requirements</span>
+              <span class="block-meta" id="checklist-summary">0/4 passing</span>
+              <span class="caret" aria-hidden="true"></span>
+            </button>
+            <div class="checklist-body" id="checklist-body">
+              <div class="visually-hidden" id="checklist-live" role="status" aria-live="polite"></div>
+              <ul class="checklist" id="checklist"></ul>
+            </div>
+          </section>
+        </div>
+
+        <div class="run-bar" id="run-bar">
+          <button class="btn btn-primary run-btn" id="run-btn" type="button">Run simulation</button>
+          <p class="run-hint" id="run-hint"></p>
+        </div>
+      </aside>
+
+      <section class="canvas-panel" aria-label="Architecture canvas">
+        <div class="canvas-head">
+          <h2 class="block-title">Architecture</h2>
+          <span class="block-meta" id="canvas-meta"></span>
+        </div>
+
+        <div class="canvas-scroll" id="canvas-scroll">
+          <div class="client-node" id="client-node">
+            <span class="node-name">CLIENT</span>
+            <span class="node-sub">fixed · free</span>
+          </div>
+          <div class="client-link" aria-hidden="true"></div>
+
+          <div class="lane" data-lane="edge" aria-label="Edge lane">
+            <div class="lane-head">
+              <span class="lane-name">EDGE</span>
+              <span class="lane-count" id="lane-count-edge">0</span>
+            </div>
+            <div class="lane-row" id="lane-edge" role="list"></div>
+          </div>
+
+          <div class="lane" data-lane="compute" aria-label="Compute lane">
+            <div class="lane-head">
+              <span class="lane-name">COMPUTE</span>
+              <span class="lane-count" id="lane-count-compute">0</span>
+            </div>
+            <div class="lane-row" id="lane-compute" role="list"></div>
+          </div>
+
+          <div class="lane" data-lane="data" aria-label="Data lane">
+            <div class="lane-head">
+              <span class="lane-name">DATA</span>
+              <span class="lane-count" id="lane-count-data">0</span>
+            </div>
+            <div class="lane-row" id="lane-data" role="list"></div>
+          </div>
+        </div>
+
+        <div class="sim-strip" id="sim-strip" hidden>
+          <div class="sim-track" aria-hidden="true"><div class="sim-fill" id="sim-fill"></div></div>
+          <div class="sim-readout">
+            <span class="sim-label">TRAFFIC</span>
+            <span class="sim-rps" id="sim-rps">0</span>
+            <span class="sim-unit">RPS</span>
+          </div>
+          <button class="btn btn-ghost btn-small" id="sim-skip" type="button">Skip</button>
+        </div>
+
+        <div class="telemetry" id="telemetry" aria-label="Live telemetry"></div>
+      </section>
+
+      <aside class="library-panel" aria-label="Component library">
+        <div class="library-head">
+          <h2 class="block-title">Components</h2>
+          <span class="block-meta" id="lib-budget"></span>
+        </div>
+
+        <div class="library-scroll" id="library-scroll">
+          <section class="lib-group" data-lane="edge" aria-label="Edge components">
+            <button class="lib-group-head" type="button" aria-expanded="true" aria-controls="lib-edge">
+              <span class="lane-name">EDGE</span>
+              <span class="lane-items" id="lib-count-edge">3 items</span>
+              <span class="caret" aria-hidden="true"></span>
+            </button>
+            <div class="lib-rows" id="lib-edge" role="list"></div>
+          </section>
+
+          <section class="lib-group" data-lane="compute" aria-label="Compute components">
+            <button class="lib-group-head" type="button" aria-expanded="true" aria-controls="lib-compute">
+              <span class="lane-name">COMPUTE</span>
+              <span class="lane-items" id="lib-count-compute">3 items</span>
+              <span class="caret" aria-hidden="true"></span>
+            </button>
+            <div class="lib-rows" id="lib-compute" role="list"></div>
+          </section>
+
+          <section class="lib-group" data-lane="data" aria-label="Data components">
+            <button class="lib-group-head" type="button" aria-expanded="true" aria-controls="lib-data">
+              <span class="lane-name">DATA</span>
+              <span class="lane-items" id="lib-count-data">7 items</span>
+              <span class="caret" aria-hidden="true"></span>
+            </button>
+            <div class="lib-rows" id="lib-data" role="list"></div>
+          </section>
+        </div>
+      </aside>
+
+    </section>
+  </main>
+
+  <div id="modal-root"></div>
+  <div class="visually-hidden" id="result-status" role="status" aria-live="assertive"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
