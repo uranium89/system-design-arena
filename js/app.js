@@ -423,7 +423,7 @@
   }
 
   function limbless(text) {
-    return text.replace(/·/g, ',');
+    return text.replace(/\s*·\s*/g, ', ');
   }
 
   // ------------------------------------------------------------------ mission screen

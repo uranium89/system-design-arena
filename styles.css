@@ -223,6 +223,7 @@ a { color: var(--amber); }
   border: 0;
   padding: 0;
   min-height: 44px;
+  min-width: 44px;
   cursor: pointer;
   color: var(--text-1);
   flex: 0 0 auto;
@@ -641,7 +642,7 @@ a { color: var(--amber); }
   padding: 0 0 var(--sp-2);
   cursor: default;
   text-align: left;
-  min-height: 32px;
+  min-height: 44px;
 }
 
 .checklist-toggle .block-meta { margin-left: auto; }
@@ -1096,7 +1097,7 @@ a { color: var(--amber); }
   background: var(--surface-1);
   border: 0;
   border-bottom: var(--bw) solid var(--line-1);
-  min-height: 40px;
+  min-height: 44px;
   cursor: default;
   text-align: left;
 }
