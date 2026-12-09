@@ -1,0 +1,23 @@
+name: Bug
+description: Something behaved differently from what was accepted
+labels: ["type:bug", "status:draft"]
+body:
+  - type: textarea
+    id: observed
+    attributes: {label: Observed}
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes: {label: Expected}
+    validations: {required: true}
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      value: |
+        1.
+        2.
+    validations: {required: true}
+  - type: input
+    id: origin-story
+    attributes: {label: Original story ID, description: A bug in Done work gets a new story, never a reopened one}
