@@ -25,7 +25,12 @@
     m2: 'Every image is hitting origin.',
     m3: '8× traffic. One shot at checkout.',
     m4: '20,000 people typing at once.',
-    m5: '200 million docs. No stale index.'
+    m5: '200 million docs. No stale index.',
+    m6: 'Viral snippets. Small budget.',
+    m7: 'Ten million pushes at once.',
+    m8: 'Instant matches, no dead zones.',
+    m9: 'Every cent, exactly once.',
+    m10: 'Every view is a CDN hit.'
   };
 
   var STAT_LINE = {
@@ -70,6 +75,10 @@
     sim: null,
     result: null,
     preview: null,
+    prediction: null,
+    assisted: false,
+    runPrediction: null,
+    runBuild: {},
     briefExpanded: false,
     checklistCollapsed: false,
     libraryCollapsed: { edge: false, compute: false, data: false }
@@ -162,7 +171,7 @@
   // ------------------------------------------------------------------ storage
 
   function loadProgress() {
-    var clean = { seen: false, best: {} };
+    var clean = { seen: false, best: {}, insight: { correct: 0, total: 0 } };
     try {
       var raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return clean;
@@ -185,8 +194,21 @@
           passed: entry.passed === true || stars > 0
         };
       });
+      var insight = parsed.insight;
+      if (insight && typeof insight === 'object') {
+        var correct = Number(insight.correct);
+        var total = Number(insight.total);
+        if (isFinite(correct) && isFinite(total)) {
+          correct = Math.max(0, Math.floor(correct));
+          total = Math.max(0, Math.floor(total));
+          clean.insight = {
+            correct: Math.min(correct, total),
+            total: total
+          };
+        }
+      }
     } catch (err) {
-      return { seen: false, best: {} };
+      return { seen: false, best: {}, insight: { correct: 0, total: 0 } };
     }
     return clean;
   }
@@ -195,7 +217,12 @@
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ version: 1, seen: progress.seen, best: progress.best })
+        JSON.stringify({
+          version: 1,
+          seen: progress.seen,
+          best: progress.best,
+          insight: progress.insight
+        })
       );
     } catch (err) {
       /* Storage can be unavailable (private mode). The game still plays. */
@@ -271,6 +298,113 @@
     }).length;
   }
 
+  function failingChecks(result) {
+    return result.checks.filter(function (check) {
+      return !check.pass;
+    });
+  }
+
+  function requirementFor(checkId) {
+    var requirements = currentLevel().requirements || [];
+    for (var i = 0; i < requirements.length; i++) {
+      if (requirements[i].id === checkId) return requirements[i];
+    }
+    return null;
+  }
+
+  function displayStars(result) {
+    return state.assisted ? Math.min(result.stars, 2) : result.stars;
+  }
+
+  function patternLabel(pattern) {
+    return String(pattern || '').toUpperCase();
+  }
+
+  function renderPatternTags(host, patterns) {
+    clear(host);
+    if (!patterns || !patterns.length) return;
+    host.setAttribute('aria-label', 'Patterns: ' + patterns.map(patternLabel).join(', '));
+    patterns.forEach(function (pattern) {
+      var tag = document.createElement('span');
+      tag.className = 'tag-pattern';
+      tag.textContent = patternLabel(pattern);
+      host.appendChild(tag);
+    });
+  }
+
+  function metricMovement(fix, result) {
+    var metrics = [
+      { key: 'p99', label: 'p99', unit: 'ms' },
+      { key: 'dbReadQps', label: 'DB read', unit: 'QPS' },
+      { key: 'dbWriteQps', label: 'DB write', unit: 'QPS' },
+      { key: 'originRps', label: 'Origin peak', unit: 'RPS' },
+      { key: 'appCapacity', label: 'Peak capacity', unit: 'RPS' },
+      { key: 'searchQps', label: 'Search load', unit: 'queries/s' },
+      { key: 'workerCapacity', label: 'Worker capacity', unit: 'jobs/s' }
+    ];
+    var best = null;
+    var bestScore = 0;
+    for (var i = 0; i < metrics.length; i++) {
+      var metric = metrics[i];
+      var before = result.metrics[metric.key];
+      var after = fix.result.metrics[metric.key];
+      var diff = after - before;
+      if (!isFinite(diff) || Math.abs(diff) < 1e-9) continue;
+      var score = Math.min(1, Math.abs(diff) / Math.max(Math.abs(before), 1));
+      if (score > bestScore) {
+        bestScore = score;
+        best = {
+          label: metric.label,
+          unit: metric.unit,
+          before: before,
+          after: after
+        };
+      }
+    }
+    return best;
+  }
+
+  function deltaLine(fix, result) {
+    var movement = metricMovement(fix, result);
+    if (!movement) return null;
+    var line = document.createElement('p');
+    line.className = 'fix-delta';
+    line.textContent =
+      movement.label + ' ' +
+      fmtNumber(movement.before) + ' → ' +
+      fmtNumber(movement.after) + ' ' + movement.unit;
+    return line;
+  }
+
+  function costVsPar(cost, parCost) {
+    var delta = cost - parCost;
+    var tail;
+    if (delta > 0) tail = '+$' + Math.abs(Math.round(delta)).toLocaleString('en-US') + ' OVER';
+    else if (delta < 0) tail = '−$' + Math.abs(Math.round(delta)).toLocaleString('en-US') + ' UNDER';
+    else tail = 'AT PAR';
+    return {
+      text: 'BUILD ' + fmtMoney(cost) + ' · PAR ' + fmtMoney(parCost) + ' · ' + tail,
+      state: delta > 0 ? 'over' : delta < 0 ? 'under' : 'even'
+    };
+  }
+
+  function clearPrediction(announce) {
+    if (state.prediction === null) return;
+    state.prediction = null;
+    if (announce) {
+      els.checklistLive.textContent = '';
+      window.setTimeout(function () {
+        els.checklistLive.textContent = 'Prediction cleared.';
+      }, 20);
+    }
+  }
+
+  function freshAttempt() {
+    state.prediction = null;
+    state.runPrediction = null;
+    state.assisted = false;
+  }
+
   // ------------------------------------------------------------------ topbar
 
   function renderTopbar() {
@@ -319,6 +453,14 @@
     starsStat2.setAttribute('aria-label', stars + ' of 3 stars');
     starsStat2.textContent = starGlyphs(stars);
     stats.appendChild(starsStat2);
+
+    if (state.assisted) {
+      var chip = document.createElement('span');
+      chip.className = 'assisted-chip';
+      chip.textContent = 'ASSISTED';
+      chip.setAttribute('aria-label', 'Assisted run — three star rating locked');
+      stats.appendChild(chip);
+    }
   }
 
   // ------------------------------------------------------------------ select screen
@@ -348,11 +490,21 @@
       tagline.className = 'mc-tagline';
       tagline.textContent = TAGLINES[level.id] || level.narrative;
 
+      var patterns = document.createElement('span');
+      patterns.className = 'tag-row mc-patterns';
+      patterns.setAttribute('aria-label', 'Patterns: ' + (level.patterns || []).map(patternLabel).join(', '));
+      (level.patterns || []).forEach(function (pattern) {
+        var tag = document.createElement('span');
+        tag.className = 'tag-pattern';
+        tag.textContent = patternLabel(pattern);
+        patterns.appendChild(tag);
+      });
+
       var meta = document.createElement('span');
       meta.className = 'mc-meta';
       meta.textContent =
         fmtNumber(level.baseRps * level.burst) +
-        ' RPS peak · ' +
+        ' RPS · ' +
         fmtMoney(level.budget) +
         '/mo · ' +
         level.requirements.length +
@@ -377,6 +529,7 @@
       card.appendChild(indexEl);
       card.appendChild(title);
       card.appendChild(tagline);
+      card.appendChild(patterns);
       card.appendChild(meta);
       card.appendChild(foot);
 
@@ -401,18 +554,47 @@
       grid.appendChild(card);
     });
 
-    els.selectStars.setAttribute('aria-label', totalStars() + ' of ' + MAX_STARS + ' stars');
+    els.selectStars.setAttribute(
+      'aria-label',
+      clearedCount() + ' of ' + LEVELS.length + ' missions cleared'
+    );
     clear(els.selectStars);
 
     var starIcon = document.createElement('span');
     starIcon.className = 'stars';
     starIcon.setAttribute('aria-hidden', 'true');
-    starIcon.textContent = '★';
+    LEVELS.forEach(function (level) {
+      var best = progress.best[level.id];
+      var glyph = document.createElement('span');
+      glyph.textContent = best && best.passed ? '★' : '☆';
+      starIcon.appendChild(glyph);
+    });
     var starLabel = document.createElement('span');
     starLabel.className = 'select-stars-label';
-    starLabel.textContent = totalStars() + ' / ' + MAX_STARS + ' STARS';
+    starLabel.textContent = clearedCount() + ' / ' + LEVELS.length + ' MISSIONS';
     els.selectStars.appendChild(starIcon);
     els.selectStars.appendChild(starLabel);
+
+    if (progress.insight.total > 0) {
+      var insight = document.createElement('span');
+      insight.className = 'select-insight';
+      var insightLabel = document.createElement('span');
+      insightLabel.className = 'insight-key';
+      insightLabel.textContent = 'INSIGHT ';
+      var insightValue = document.createElement('span');
+      insightValue.className = 'insight-value';
+      insightValue.textContent = progress.insight.correct + '/' + progress.insight.total;
+      insight.appendChild(insightLabel);
+      insight.appendChild(insightValue);
+      insight.setAttribute(
+        'aria-label',
+        'Prediction accuracy: ' + progress.insight.correct + ' of ' + progress.insight.total + ' correct'
+      );
+      els.selectStars.appendChild(insight);
+      els.selectInsight.hidden = true;
+    } else {
+      els.selectInsight.hidden = true;
+    }
 
     var cleared = clearedCount();
     els.selectNote.textContent =
@@ -448,6 +630,7 @@
     state.pendingRemove = false;
     state.briefExpanded = false;
     state.checklistCollapsed = false;
+    freshAttempt();
     state.libraryCollapsed = {
       edge: false,
       compute: mobileMq.matches,
@@ -486,6 +669,7 @@
     state.result = null;
     state.selected = null;
     state.pendingRemove = false;
+    freshAttempt();
 
     document.body.classList.remove('is-mission');
     els.screenMission.hidden = true;
@@ -504,6 +688,7 @@
 
     els.briefIndex.textContent = 'MISSION ' + pad2(level.number);
     els.missionTitle.textContent = level.title;
+    renderPatternTags(els.briefPatterns, level.patterns);
     els.briefNarrative.textContent = level.narrative;
     els.briefNarrative.classList.add('is-clamped');
     els.briefCopy.classList.remove('has-overflow');
@@ -754,7 +939,7 @@
         remove.type = 'button';
         remove.className = 'node-remove';
         remove.textContent = '×';
-        remove.setAttribute('aria-label', 'Remove one ' + def.name);
+        remove.setAttribute('aria-label', 'Remove ' + def.name + ' from the architecture');
 
         node.appendChild(info);
         node.appendChild(remove);
@@ -826,6 +1011,7 @@
     state.selected = id;
     state.recentAdd = id;
     state.result = null;
+    clearPrediction(true);
 
     refreshStructure();
 
@@ -855,6 +1041,7 @@
         state.build[id] = next;
       }
       state.result = null;
+      clearPrediction(true);
       refreshStructure();
     };
 
@@ -880,6 +1067,8 @@
     state.preview = result;
 
     renderChecklist(result);
+    updateHintButton(result);
+    renderPredict(result);
     renderTelemetry(result);
     renderCanvasMeta(result);
     updateLibrary();
@@ -960,6 +1149,101 @@
 
     var passed = empty ? 0 : passedCount(result);
     els.checklistSummary.textContent = passed + '/' + result.checks.length + ' PASSING';
+  }
+
+  // ------------------------------------------------------------------ predict
+
+  function updateHintButton(result) {
+    var failing = failingChecks(result);
+    var disabled = failing.length === 0 || !!state.sim;
+    els.hintBtn.disabled = disabled;
+    els.hintBtn.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+    if (failing.length === 0) els.hintBtn.setAttribute('aria-describedby', 'hint-note');
+    else els.hintBtn.removeAttribute('aria-describedby');
+  }
+
+  function renderPredict(result) {
+    var failing = failingChecks(result);
+
+    if (!failing.length) {
+      els.predictBlock.hidden = true;
+      clear(els.predictRows);
+      state.prediction = null;
+      els.predictClear.hidden = true;
+      return;
+    }
+
+    var ids = failing.map(function (check) {
+      return check.id;
+    });
+    if (state.prediction !== null && ids.indexOf(state.prediction) === -1) {
+      state.prediction = null;
+    }
+
+    els.predictBlock.hidden = false;
+    els.predictRows.setAttribute('aria-disabled', state.sim ? 'true' : 'false');
+    clear(els.predictRows);
+
+    failing.forEach(function (check, index) {
+      var selected = state.prediction === check.id;
+      var row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'predict-row' + (selected ? ' is-selected' : '');
+      row.dataset.id = check.id;
+      row.setAttribute('role', 'radio');
+      row.setAttribute('aria-checked', selected ? 'true' : 'false');
+      row.setAttribute('aria-disabled', state.sim ? 'true' : 'false');
+      row.tabIndex = (state.prediction === null ? index === 0 : selected) ? 0 : -1;
+
+      var marker = document.createElement('span');
+      marker.className = 'predict-marker';
+      marker.setAttribute('aria-hidden', 'true');
+
+      var label = document.createElement('span');
+      label.className = 'predict-label';
+      label.textContent = check.label;
+
+      var value = document.createElement('span');
+      value.className = 'predict-value';
+      value.textContent = formatCheckValue(check);
+
+      row.appendChild(marker);
+      row.appendChild(label);
+      row.appendChild(value);
+
+      row.addEventListener('click', function () {
+        if (state.sim) return;
+        choosePrediction(check.id, false);
+      });
+
+      row.addEventListener('keydown', function (event) {
+        if (state.sim) return;
+        var keys = ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'];
+        if (keys.indexOf(event.key) === -1) return;
+        event.preventDefault();
+        var rows = Array.prototype.slice.call(els.predictRows.querySelectorAll('.predict-row'));
+        var position = rows.indexOf(row);
+        var next = position;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (position + 1) % rows.length;
+        else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (position - 1 + rows.length) % rows.length;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = rows.length - 1;
+        choosePrediction(rows[next].dataset.id, true);
+      });
+
+      els.predictRows.appendChild(row);
+    });
+
+    els.predictClear.hidden = state.prediction === null;
+  }
+
+  function choosePrediction(id, focus) {
+    state.prediction = id;
+    renderPredict(state.preview || evaluateBuild());
+    if (focus) {
+      var node = els.predictRows.querySelector('.predict-row[data-id="' + id + '"]');
+      if (node) node.focus();
+    }
   }
 
   // ------------------------------------------------------------------ telemetry
@@ -1058,6 +1342,8 @@
 
     var result = evaluateBuild();
     state.result = result;
+    state.runPrediction = state.prediction;
+    state.runBuild = copyBuild(state.build);
 
     if (reduceMotion.matches) {
       commitRun(result);
@@ -1073,6 +1359,8 @@
 
     updateLibrary();
     updateRunButton();
+    updateHintButton(result);
+    renderPredict(result);
     renderTopbar();
 
     var tick = function (now) {
@@ -1112,19 +1400,27 @@
 
   function commitRun(result) {
     var level = currentLevel();
+    var stars = displayStars(result);
 
     state.ran[level.id] = true;
     state.result = result;
 
+    if (state.runPrediction !== null) {
+      progress.insight.total += 1;
+      if (state.runPrediction === result.failures[0]) progress.insight.correct += 1;
+    }
+
     var previous = progress.best[level.id] || { score: 0, stars: 0, passed: false };
     progress.best[level.id] = {
       score: Math.max(previous.score, result.score),
-      stars: Math.max(previous.stars, result.stars),
+      stars: Math.max(previous.stars, stars),
       passed: previous.passed || result.passed
     };
     saveProgress();
 
     renderChecklist(result);
+    updateHintButton(result);
+    renderPredict(result);
     renderTelemetry(result);
     updateLibrary();
     updateRunButton();
@@ -1161,6 +1457,9 @@
     var level = currentLevel();
     var index = state.mission;
     var hasNext = index + 1 < LEVELS.length;
+    var stars = displayStars(result);
+    var runBuild = state.runBuild && Object.keys(state.runBuild).length ? state.runBuild : state.build;
+    var fix = !result.passed ? ENGINE.suggestFix(level, runBuild, COMPONENTS) : null;
 
     var layer = document.createElement('div');
     layer.className = 'modal-layer is-debrief';
@@ -1189,6 +1488,23 @@
       ? 'The system held. Here is why.'
       : 'The system broke. Here is where.';
 
+    var predictionRow = null;
+    if (state.runPrediction !== null) {
+      var predicted = result.checks.filter(function (check) {
+        return check.id === state.runPrediction;
+      })[0];
+      var firstMiss = result.checks.filter(function (check) {
+        return check.id === result.failures[0];
+      })[0];
+      var correct = state.runPrediction === result.failures[0];
+      predictionRow = document.createElement('p');
+      predictionRow.className = 'predict-verdict ' + (correct ? 'is-correct' : 'is-wrong');
+      predictionRow.textContent = correct
+        ? 'PREDICTION · ' + (predicted ? predicted.label : state.runPrediction) + ' — CORRECT'
+        : 'PREDICTION · ' + (predicted ? predicted.label : state.runPrediction) +
+          ' — WRONG, FIRST MISS ' + (firstMiss ? firstMiss.label : '—');
+    }
+
     var scoreRow = document.createElement('div');
     scoreRow.className = 'score-row';
 
@@ -1210,8 +1526,13 @@
     var scoreStars = document.createElement('span');
     scoreStars.className = 'score-stars';
     scoreStars.setAttribute('role', 'img');
-    scoreStars.setAttribute('aria-label', result.stars + ' of 3 stars');
-    scoreStars.textContent = starGlyphs(result.stars);
+    scoreStars.setAttribute(
+      'aria-label',
+      state.assisted
+        ? stars + ' of 3 stars, capped by hint use'
+        : stars + ' of 3 stars'
+    );
+    scoreStars.textContent = starGlyphs(stars);
 
     var breakdown = document.createElement('span');
     breakdown.className = 'score-breakdown';
@@ -1221,10 +1542,24 @@
     scoreSide.appendChild(scoreStars);
     scoreSide.appendChild(breakdown);
 
+    if (state.assisted) {
+      var assistedLabel = document.createElement('span');
+      assistedLabel.className = 'assisted-label';
+      assistedLabel.textContent =
+        result.stars > stars ? 'ASSISTED RUN · 3-STAR RATING LOCKED' : 'ASSISTED RUN';
+      scoreSide.appendChild(assistedLabel);
+    }
+
     scoreRow.appendChild(scoreLabel);
     scoreRow.appendChild(scoreValue);
     scoreRow.appendChild(scoreDenom);
     scoreRow.appendChild(scoreSide);
+
+    var cost = costVsPar(result.metrics.cost, level.parCost);
+    var costLine = document.createElement('p');
+    costLine.className = 'debrief-cost is-' + cost.state;
+    costLine.textContent = cost.text;
+    scoreRow.appendChild(costLine);
 
     var checksSection = document.createElement('section');
     checksSection.className = 'debrief-section';
@@ -1271,6 +1606,13 @@
     checksSection.appendChild(checksHead);
     checksSection.appendChild(checksList);
 
+    if (!result.passed && fix && !fix.found) {
+      var none = document.createElement('p');
+      none.className = 'fix-none';
+      none.textContent = 'Nothing affordable within budget. Free spend or remove a component to try again.';
+      checksSection.appendChild(none);
+    }
+
     var lessonSection = document.createElement('section');
     lessonSection.className = 'debrief-section';
     lessonSection.setAttribute('aria-label', 'What this taught you');
@@ -1290,11 +1632,7 @@
     retry.type = 'button';
     retry.className = 'btn btn-ghost';
     retry.textContent = 'Run it again';
-    retry.addEventListener('click', function () {
-      closeModal();
-      updateRunButton();
-      els.runBtn.focus();
-    });
+    retry.addEventListener('click', retryRun);
 
     var next = document.createElement('button');
     next.type = 'button';
@@ -1334,7 +1672,9 @@
 
     panel.appendChild(verdict);
     panel.appendChild(sub);
+    if (predictionRow) panel.appendChild(predictionRow);
     panel.appendChild(scoreRow);
+    if (fix && fix.found) panel.appendChild(buildFixCard(fix, result, level));
     panel.appendChild(checksSection);
     panel.appendChild(lessonSection);
     panel.appendChild(actions);
@@ -1344,6 +1684,136 @@
 
     openModal(layer, { closable: false, focus: verdict });
     animateScore(scoreValue, result.score);
+  }
+
+  function buildFixCard(fix, result, level) {
+    var card = document.createElement('section');
+    card.className = 'fix-card ' + (fix.complete ? 'is-complete' : 'is-partial');
+    card.setAttribute('aria-label', fix.complete ? 'The cheapest fix' : 'Best next move');
+
+    var eyebrow = document.createElement('p');
+    eyebrow.className = 'fix-eyebrow';
+    eyebrow.textContent = fix.complete ? 'THE CHEAPEST FIX' : 'BEST NEXT MOVE';
+    card.appendChild(eyebrow);
+
+    fix.additions.forEach(function (addition) {
+      var row = document.createElement('div');
+      row.className = 'fix-add';
+      var name = document.createElement('span');
+      name.className = 'fix-add-name';
+      name.textContent = '+ ' + addition.name + ' ×' + addition.count;
+      var cost = document.createElement('span');
+      cost.className = 'fix-add-cost';
+      cost.textContent = fmtMoney(addition.cost) + '/mo';
+      row.appendChild(name);
+      row.appendChild(cost);
+      card.appendChild(row);
+    });
+
+    var delta = deltaLine(fix, result);
+    if (delta) card.appendChild(delta);
+
+    if (!fix.complete && fix.unresolved.length) {
+      var missing = document.createElement('p');
+      missing.className = 'fix-missing';
+      var missingLabel = document.createElement('span');
+      missingLabel.className = 'fix-missing-label';
+      missingLabel.textContent = 'Still missing:';
+      missing.appendChild(missingLabel);
+      fix.unresolved.forEach(function (label) {
+        var item = document.createElement('span');
+        item.className = 'fix-missing-item';
+        item.textContent = label;
+        missing.appendChild(item);
+      });
+      card.appendChild(missing);
+    }
+
+    var costLine = document.createElement('p');
+    costLine.className = 'fix-cost';
+    costLine.textContent =
+      '+$' + Math.abs(Math.round(fix.costDelta)).toLocaleString('en-US') +
+      ' → ' + fmtMoney(fix.result.metrics.cost) +
+      '/mo · PAR ' + fmtMoney(level.parCost);
+    card.appendChild(costLine);
+
+    var actions = document.createElement('div');
+    actions.className = 'fix-actions';
+
+    var apply = document.createElement('button');
+    apply.type = 'button';
+    apply.className = 'btn btn-primary fix-apply';
+    apply.textContent = 'Apply fix & rerun';
+    apply.addEventListener('click', function () {
+      applyFix(fix, apply);
+    });
+
+    var again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'btn btn-ghost';
+    again.textContent = 'Rerun without fix';
+    again.addEventListener('click', retryRun);
+
+    actions.appendChild(apply);
+    actions.appendChild(again);
+    card.appendChild(actions);
+
+    if (!fix.complete) {
+      var note = document.createElement('p');
+      note.className = 'fix-note';
+      note.textContent =
+        'This closes ' +
+        (fix.result.checks.length - fix.unresolved.length) +
+        ' of ' + fix.result.checks.length +
+        ' checks. Rerun to see the next bottleneck.';
+      card.appendChild(note);
+    }
+
+    return card;
+  }
+
+  function applyFix(fix, button) {
+    if (!fix || !fix.found || state.sim) return;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = 'Applying…';
+
+    var commit = function () {
+      fix.additions.forEach(function (addition) {
+        state.build[addition.id] = (state.build[addition.id] || 0) + addition.count;
+      });
+      state.result = null;
+      clearPrediction(false);
+      state.runPrediction = null;
+      state.recentAdd = fix.additions.length ? fix.additions[0].id : null;
+
+      closeModal();
+      refreshStructure();
+
+      var added = fix.additions.map(function (addition) {
+        return addition.name + (addition.count > 1 ? ' ×' + addition.count : '');
+      }).join(' and ');
+      els.resultStatus.textContent = 'Fix applied. Added ' + added + '. Rerunning.';
+      if (els.canvasTitle) els.canvasTitle.focus({ preventScroll: false });
+
+      window.setTimeout(function () {
+        state.recentAdd = null;
+      }, 320);
+      window.setTimeout(function () {
+        if (state.screen === 'mission' && !modalCtx && !state.sim) runSimulation();
+      }, reduceMotion.matches ? 0 : 100);
+    };
+
+    window.setTimeout(commit, reduceMotion.matches ? 0 : 160);
+  }
+
+  function retryRun() {
+    if (state.sim) return;
+    closeModal();
+    freshAttempt();
+    refresh();
+    updateRunButton();
+    els.runBtn.focus();
   }
 
   function animateScore(node, target) {
@@ -1435,6 +1905,223 @@
       event.preventDefault();
       first.focus();
     }
+  }
+
+  function markAssisted() {
+    if (state.assisted) return;
+    state.assisted = true;
+    renderTopbar();
+    els.checklistLive.textContent = '';
+    window.setTimeout(function () {
+      els.checklistLive.textContent = 'Hint used. This run is assisted — stars capped at 2.';
+    }, 20);
+  }
+
+  function laneForCheck(check) {
+    var requirement = requirementFor(check.id);
+    var conditions = requirement ? requirement.conditions || [] : [];
+    for (var i = 0; i < conditions.length; i++) {
+      if (conditions[i].type === 'present') {
+        var presentDef = COMP[conditions[i].id];
+        if (presentDef) return presentDef.lane;
+      }
+    }
+    var metricLanes = {
+      appCapacity: 'compute',
+      appCount: 'compute',
+      socketCapacity: 'compute',
+      workerCapacity: 'compute',
+      peakRps: 'edge',
+      originRps: 'edge',
+      dbReadQps: 'data',
+      dbWriteQps: 'data',
+      dbUtil: 'data',
+      dbReadCap: 'data',
+      dbWriteCap: 'data',
+      ha: 'data',
+      searchQps: 'data',
+      smoothedWrites: 'data'
+    };
+    for (var j = 0; j < conditions.length; j++) {
+      var lane = metricLanes[conditions[j].metric];
+      if (lane) return lane;
+    }
+    return 'data';
+  }
+
+  function getFixForAttempt() {
+    return ENGINE.suggestFix(currentLevel(), state.build, COMPONENTS);
+  }
+
+  function hintTierBody(tier, failing, fix, result) {
+    var body = document.createElement('div');
+    body.className = 'hint-body';
+    body.hidden = true;
+
+    if (tier === 1) {
+      var first = failing[0];
+      var requirement = requirementFor(first.id);
+      var text = document.createElement('p');
+      text.textContent =
+        first.label + ' is the first check to fail: ' +
+        (requirement && requirement.why ? requirement.why : first.detail);
+      body.appendChild(text);
+      return body;
+    }
+
+    if (tier === 2) {
+      var check = failing[0];
+      var lane = null;
+      if (fix && fix.found && fix.additions.length) {
+        var additionDef = COMP[fix.additions[0].id];
+        if (additionDef) lane = additionDef.lane;
+      }
+      if (!lane) lane = laneForCheck(check);
+      var copy = document.createElement('p');
+      copy.textContent =
+        'Look at the ' + LANE_NAME[lane] + ' lane — ' +
+        check.label + ' is the bottleneck.';
+      body.appendChild(copy);
+      return body;
+    }
+
+    if (!fix || !fix.found) {
+      var none = document.createElement('p');
+      none.textContent = 'No single addition closes the gap within budget.';
+      body.appendChild(none);
+      return body;
+    }
+
+    var line = document.createElement('p');
+    line.className = 'hint-fix-line';
+    line.textContent =
+      'Add ' + fix.additions.map(function (addition) {
+        return addition.name + ' ×' + addition.count;
+      }).join(' + ') +
+      ' for ' + fmtMoney(fix.costDelta) + '/mo.';
+    body.appendChild(line);
+
+    var delta = deltaLine(fix, result);
+    if (delta) body.appendChild(delta);
+
+    if (!fix.complete && fix.unresolved.length) {
+      var missing = document.createElement('p');
+      missing.className = 'hint-missing';
+      missing.textContent = 'Still missing: ' + fix.unresolved.join(' · ') + '.';
+      body.appendChild(missing);
+    }
+
+    var apply = document.createElement('button');
+    apply.type = 'button';
+    apply.className = 'btn btn-primary hint-apply';
+    apply.textContent = 'Apply fix & rerun';
+    apply.addEventListener('click', function () {
+      applyFix(fix, apply);
+    });
+    body.appendChild(apply);
+    return body;
+  }
+
+  function openHints() {
+    if (modalCtx || state.sim || state.screen !== 'mission') return;
+
+    var result = state.preview || evaluateBuild();
+    var failing = failingChecks(result);
+    if (!failing.length) return;
+
+    var fix = getFixForAttempt();
+
+    var layer = document.createElement('div');
+    layer.className = 'modal-layer';
+    var scrim = document.createElement('div');
+    scrim.className = 'modal-scrim';
+    scrim.setAttribute('aria-hidden', 'true');
+
+    var panel = document.createElement('div');
+    panel.className = 'modal-panel hint-panel';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('aria-labelledby', 'hint-title');
+    panel.setAttribute('aria-describedby', 'hint-sub');
+
+    var title = document.createElement('h2');
+    title.id = 'hint-title';
+    title.tabIndex = -1;
+    title.textContent = 'HINT';
+
+    var sub = document.createElement('p');
+    sub.id = 'hint-sub';
+    sub.className = 'modal-sub';
+    sub.textContent = 'Using a hint marks this run ASSISTED and locks stars at 2.';
+
+    var tiers = document.createElement('div');
+    tiers.className = 'hint-tiers';
+
+    var labels = ['FOCUS', 'CAPABILITY', 'EXACT FIX'];
+    var firstTier = null;
+
+    labels.forEach(function (name, index) {
+      var tier = index + 1;
+      var block = document.createElement('section');
+      block.className = 'hint-tier-block';
+
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'hint-tier';
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-controls', 'hint-body-' + tier);
+
+      var num = document.createElement('span');
+      num.className = 'hint-tier-index';
+      num.setAttribute('aria-hidden', 'true');
+      num.textContent = pad2(tier);
+
+      var label = document.createElement('span');
+      label.className = 'hint-tier-name';
+      label.textContent = name;
+
+      var caret = document.createElement('span');
+      caret.className = 'caret';
+      caret.setAttribute('aria-hidden', 'true');
+
+      button.appendChild(num);
+      button.appendChild(label);
+      button.appendChild(caret);
+
+      var body = hintTierBody(tier, failing, fix, result);
+      body.id = 'hint-body-' + tier;
+
+      button.addEventListener('click', function () {
+        var open = button.getAttribute('aria-expanded') !== 'true';
+        button.setAttribute('aria-expanded', String(open));
+        body.hidden = !open;
+        block.classList.toggle('is-open', open);
+        if (open) markAssisted();
+      });
+
+      block.appendChild(button);
+      block.appendChild(body);
+      tiers.appendChild(block);
+      if (tier === 1) firstTier = button;
+    });
+
+    var actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    var gotIt = document.createElement('button');
+    gotIt.type = 'button';
+    gotIt.className = 'btn btn-ghost';
+    gotIt.textContent = 'Got it';
+    gotIt.addEventListener('click', closeModal);
+    actions.appendChild(gotIt);
+
+    panel.appendChild(title);
+    panel.appendChild(sub);
+    panel.appendChild(tiers);
+    panel.appendChild(actions);
+    layer.appendChild(scrim);
+    layer.appendChild(panel);
+
+    openModal(layer, { closable: true, focus: firstTier || title });
   }
 
   function openHowTo() {
@@ -1549,7 +2236,7 @@
       } catch (err) {
         /* ignore unavailable storage */
       }
-      progress = { seen: false, best: {} };
+      progress = { seen: false, best: {}, insight: { correct: 0, total: 0 } };
       state.builds = {};
       state.ran = {};
       state.build = {};
@@ -1615,6 +2302,18 @@
     els.resetBtn.addEventListener('click', openReset);
     els.runBtn.addEventListener('click', runSimulation);
     els.simSkip.addEventListener('click', finishSimulation);
+    els.hintBtn.addEventListener('click', openHints);
+    els.predictClear.addEventListener('click', function () {
+      if (state.sim || state.prediction === null) return;
+      state.prediction = null;
+      renderPredict(state.preview || evaluateBuild());
+      els.checklistLive.textContent = '';
+      window.setTimeout(function () {
+        els.checklistLive.textContent = 'Prediction cleared.';
+      }, 20);
+      var firstRow = els.predictRows.querySelector('.predict-row');
+      if (firstRow) firstRow.focus();
+    });
 
     els.briefMore.addEventListener('click', function () {
       state.briefExpanded = !state.briefExpanded;
@@ -1700,6 +2399,7 @@
       screenMission: $('screen-mission'),
       selectTitle: $('select-title'),
       selectStars: $('select-stars'),
+      selectInsight: $('select-insight'),
       missionGrid: $('mission-grid'),
       selectNote: $('select-note'),
       howtoBtn: $('howto-btn'),
@@ -1707,6 +2407,7 @@
 
       missionTitle: $('mission-title'),
       briefIndex: $('brief-index'),
+      briefPatterns: $('brief-patterns'),
       briefNarrative: $('brief-narrative'),
       briefMore: $('brief-more'),
       briefCopy: document.querySelector('.brief-copy'),
@@ -1719,10 +2420,17 @@
       checklistSummary: $('checklist-summary'),
       checklistLive: $('checklist-live'),
       checklist: $('checklist'),
+      hintBtn: $('hint-btn'),
+      hintNote: $('hint-note'),
+
+      predictBlock: $('predict-block'),
+      predictRows: $('predict-rows'),
+      predictClear: $('predict-clear'),
 
       runBtn: $('run-btn'),
       runHint: $('run-hint'),
 
+      canvasTitle: $('canvas-title'),
       canvasPanel: document.querySelector('.canvas-panel'),
       canvasScroll: $('canvas-scroll'),
       canvasMeta: $('canvas-meta'),
