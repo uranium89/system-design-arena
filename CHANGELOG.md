@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-09
+
+Sprint 3: **Replay pressure**. Live at <https://system-design-arena-six.vercel.app>.
+
 ### Added
 
 - Stress test in every passing debrief: 2x traffic, 5x traffic, and a 50% burst against the
@@ -18,7 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Local progress schema now stores `clean` and `hard` flags without a version bump.
 - MIT license.
 - Contributing guide, security policy, and code of conduct.
-- README refreshed for the ten-mission v1.1.0 game, live URL, project layout, and license.
+- README refreshed for the ten-mission game, live URL, project layout, and license.
+
+[1.2.0]: https://github.com/uranium89/system-design-arena/releases/tag/v1.2.0
 
 ## [1.1.0] - 2026-12-09
 
