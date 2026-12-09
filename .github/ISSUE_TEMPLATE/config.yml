@@ -1,1 +1,8 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Contributing guide
+    url: https://github.com/uranium89/system-design-arena/blob/main/CONTRIBUTING.md
+    about: Setup, test commands, mission changes, and pull request rules.
+  - name: Report a security issue
+    url: https://github.com/uranium89/system-design-arena/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue.

@@ -5,6 +5,14 @@ All notable changes to System Design Arena are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- MIT license.
+- Contributing guide, security policy, and code of conduct.
+- README refreshed for the ten-mission v1.1.0 game, live URL, project layout, and license.
+
 ## [1.1.0] - 2026-12-09
 
 Sprint 2: **Make failure teach**. Live at <https://system-design-arena-six.vercel.app>.
