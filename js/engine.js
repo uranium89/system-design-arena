@@ -394,7 +394,205 @@
     };
   }
 
-  var SDA_ENGINE = { evaluate: evaluate };
+  // ---------------------------------------------------------------------------
+  // suggestFix: cheapest affordable addition (one or two components) that flips
+  // the failed checks. Pure and deterministic; see docs/sprint-2/BRIEF.md §2.
+  // ---------------------------------------------------------------------------
+
+  function componentList(components) {
+    var list = [];
+    if (Array.isArray(components)) {
+      for (var i = 0; i < components.length; i++) {
+        if (components[i] && components[i].id) list.push(components[i]);
+      }
+    } else if (components && typeof components === 'object') {
+      Object.keys(components).forEach(function (key) {
+        var def = components[key];
+        if (def && typeof def === 'object') {
+          list.push(def.id ? def : Object.assign({ id: key }, def));
+        }
+      });
+    }
+    return list;
+  }
+
+  function componentMax(def) {
+    return def && typeof def.max === 'number' ? def.max : Infinity;
+  }
+
+  function emptyDelta() {
+    return {
+      cost: 0,
+      appCapacity: 0,
+      originRps: 0,
+      dbReadQps: 0,
+      dbWriteQps: 0,
+      p99: 0
+    };
+  }
+
+  function metricDelta(before, after) {
+    var b = before.metrics;
+    var a = after.metrics;
+    return {
+      cost: a.cost - b.cost,
+      appCapacity: a.appCapacity - b.appCapacity,
+      originRps: a.originRps - b.originRps,
+      dbReadQps: a.dbReadQps - b.dbReadQps,
+      dbWriteQps: a.dbWriteQps - b.dbWriteQps,
+      p99: a.p99 - b.p99
+    };
+  }
+
+  function suggestFix(level, build, components) {
+    if (!level || typeof level !== 'object') {
+      throw new TypeError('suggestFix: level is required');
+    }
+    var defs = indexComponents(components);
+    var order = componentList(components);
+    var counts = buildCounts(build, defs);
+    var current = evaluate(level, build, components);
+
+    function notFound(reason, unresolved) {
+      return {
+        found: false,
+        complete: false,
+        additions: [],
+        costDelta: 0,
+        result: null,
+        delta: emptyDelta(),
+        unresolved: unresolved || [],
+        reason: reason
+      };
+    }
+
+    if (current.passed) return notFound('already passing');
+
+    var budget = level.budget;
+    var currentCost = current.metrics.cost;
+    var currentPassed = current.checks.length - current.failures.length;
+    var candidates = [];
+    var seq = 0;
+
+    function addCandidate(specs, unitCost) {
+      if (currentCost + unitCost > budget) return;
+      var candidateCounts = Object.assign({}, counts);
+      var additions = [];
+      for (var k = 0; k < specs.length; k++) {
+        var spec = specs[k];
+        candidateCounts[spec.id] = (candidateCounts[spec.id] || 0) + spec.count;
+        additions.push({
+          id: spec.id,
+          name: spec.name,
+          count: spec.count,
+          cost: spec.cost
+        });
+      }
+      var result = evaluate(level, candidateCounts, components);
+      var passedCount = result.checks.filter(function (check) {
+        return check.pass;
+      }).length;
+      if (passedCount <= currentPassed) return;
+      candidates.push({
+        additions: additions,
+        units: specs.reduce(function (sum, spec) {
+          return sum + spec.count;
+        }, 0),
+        costDelta: result.metrics.cost - currentCost,
+        passedCount: passedCount,
+        result: result,
+        seq: seq++
+      });
+    }
+
+    for (var i = 0; i < order.length; i++) {
+      var first = order[i];
+      var firstCount = count(counts, first.id);
+      var firstMax = componentMax(first);
+      if (firstCount + 1 > firstMax) continue;
+      var firstCost = typeof first.cost === 'number' ? first.cost : 0;
+      addCandidate(
+        [{ id: first.id, name: first.name, count: 1, cost: firstCost }],
+        firstCost
+      );
+      for (var j = i; j < order.length; j++) {
+        var second = order[j];
+        if (i === j) {
+          if (firstCount + 2 > firstMax) continue;
+          addCandidate(
+            [{ id: first.id, name: first.name, count: 2, cost: firstCost * 2 }],
+            firstCost * 2
+          );
+        } else {
+          var secondCount = count(counts, second.id);
+          if (secondCount + 1 > componentMax(second)) continue;
+          var secondCost = typeof second.cost === 'number' ? second.cost : 0;
+          addCandidate(
+            [
+              { id: first.id, name: first.name, count: 1, cost: firstCost },
+              { id: second.id, name: second.name, count: 1, cost: secondCost }
+            ],
+            firstCost + secondCost
+          );
+        }
+      }
+    }
+
+    if (!candidates.length) {
+      return notFound(
+        'no affordable addition',
+        current.unresolved || current.failures.map(function (id) {
+          var found = current.checks.filter(function (check) {
+            return check.id === id;
+          })[0];
+          return found ? found.label : id;
+        })
+      );
+    }
+
+    var completeCandidates = candidates.filter(function (candidate) {
+      return candidate.result.passed;
+    });
+    var chosen;
+    if (completeCandidates.length) {
+      completeCandidates.sort(function (a, b) {
+        if (a.costDelta !== b.costDelta) return a.costDelta - b.costDelta;
+        if (a.units !== b.units) return a.units - b.units;
+        return a.seq - b.seq;
+      });
+      chosen = completeCandidates[0];
+    } else {
+      candidates.sort(function (a, b) {
+        if (a.passedCount !== b.passedCount) return b.passedCount - a.passedCount;
+        if (a.result.metrics.cost !== b.result.metrics.cost) {
+          return a.result.metrics.cost - b.result.metrics.cost;
+        }
+        return a.seq - b.seq;
+      });
+      chosen = candidates[0];
+    }
+
+    var unresolved = chosen.result.checks
+      .filter(function (check) {
+        return !check.pass;
+      })
+      .map(function (check) {
+        return check.label;
+      });
+
+    return {
+      found: true,
+      complete: chosen.result.passed,
+      additions: chosen.additions,
+      costDelta: chosen.costDelta,
+      result: chosen.result,
+      delta: metricDelta(current, chosen.result),
+      unresolved: unresolved,
+      reason: ''
+    };
+  }
+
+  var SDA_ENGINE = { evaluate: evaluate, suggestFix: suggestFix };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = SDA_ENGINE;
   if (typeof window !== 'undefined') window.SDA_ENGINE = SDA_ENGINE;

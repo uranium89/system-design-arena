@@ -41,7 +41,12 @@ const REFERENCE_BUILDS = {
   m2: { cdn: 1, object: 1, lb: 1, app: 2, cache: 1, sql: 1 },
   m3: { gateway: 1, lb: 1, app: 6, nosql: 1, queue: 1, worker: 1 },
   m4: { ws: 3, lb: 1, app: 2, cache: 1, nosql: 1 },
-  m5: { lb: 1, app: 8, cache: 1, sql: 1, replica: 1, search: 1, queue: 1, worker: 1 }
+  m5: { lb: 1, app: 8, cache: 1, sql: 1, replica: 1, search: 1, queue: 1, worker: 1 },
+  m6: { cdn: 1, object: 1, lb: 1, app: 2, cache: 1, sql: 1 },
+  m7: { lb: 1, app: 3, nosql: 1, queue: 1, worker: 1 },
+  m8: { lb: 1, app: 4, cache: 1, nosql: 1 },
+  m9: { lb: 1, app: 2, sql: 1, replica: 1, queue: 1, worker: 1 },
+  m10: { cdn: 1, object: 1, lb: 1, app: 2, cache: 1, sql: 1, queue: 1, worker: 1 }
 };
 
 const NAIVE_BUILDS = {
@@ -49,16 +54,21 @@ const NAIVE_BUILDS = {
   m2: { app: 2 },
   m3: { app: 8 },
   m4: { ws: 3, lb: 1, app: 2 },
-  m5: { lb: 1, app: 8 }
+  m5: { lb: 1, app: 8 },
+  m6: { app: 2 },
+  m7: { lb: 1, app: 3 },
+  m8: { lb: 1, app: 2 },
+  m9: { lb: 1, app: 2 },
+  m10: { app: 2 }
 };
 
 // ---------------------------------------------------------------------------
 // Canonical data
 // ---------------------------------------------------------------------------
 
-test('data exposes five missions and thirteen components', () => {
+test('data exposes ten missions and thirteen components', () => {
   assert.equal(components.length, 13);
-  assert.equal(levels.length, 5);
+  assert.equal(levels.length, 10);
   assert.deepEqual(
     components.map((component) => component.id),
     [
@@ -79,7 +89,7 @@ test('data exposes five missions and thirteen components', () => {
   );
   assert.deepEqual(
     levels.map((level) => level.id),
-    ['m1', 'm2', 'm3', 'm4', 'm5']
+    ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10']
   );
 });
 
@@ -116,7 +126,12 @@ test('mission traffic, budget, and targets match the brief', () => {
     m2: [1200, 0.85, 3, 2200, 350, true, null],
     m3: [1500, 0.4, 8, 3900, 400, false, null],
     m4: [1000, 0.5, 3, 3400, 150, false, 20000],
-    m5: [4000, 0.9, 4, 5000, 500, false, null]
+    m5: [4000, 0.9, 4, 5000, 500, false, null],
+    m6: [700, 0.98, 4, 2000, 300, true, null],
+    m7: [900, 0.2, 6, 3000, 500, false, null],
+    m8: [1400, 0.7, 5, 2600, 120, false, null],
+    m9: [600, 0.3, 4, 2800, 250, false, null],
+    m10: [1200, 0.95, 6, 2600, 400, true, null]
   };
   for (const level of levels) {
     assert.deepEqual(
@@ -143,7 +158,18 @@ test('mission traffic, budget, and targets match the brief', () => {
 // ---------------------------------------------------------------------------
 
 test('every reference solution passes and matches the brief cost', () => {
-  const expected = { m1: 1400, m2: 1700, m3: 3450, m4: 2800, m5: 4050 };
+  const expected = {
+    m1: 1400,
+    m2: 1700,
+    m3: 3450,
+    m4: 2800,
+    m5: 4050,
+    m6: 1700,
+    m7: 2400,
+    m8: 2400,
+    m9: 1950,
+    m10: 2200
+  };
   for (const id of Object.keys(REFERENCE_BUILDS)) {
     const result = evaluate(id, REFERENCE_BUILDS[id]);
     assert.equal(result.passed, true, `${id} should pass`);
@@ -169,8 +195,8 @@ test('at least one naive build fails every mission', () => {
 });
 
 test('reference scores and efficiency points are exact', () => {
-  const scores = { m1: 100, m2: 100, m3: 100, m4: 100, m5: 100 };
-  const efficiency = { m1: 20, m2: 20, m3: 20, m4: 20, m5: 20 };
+  const scores = { m1: 100, m2: 100, m3: 100, m4: 100, m5: 100, m6: 100, m7: 100, m8: 100, m9: 100, m10: 100 };
+  const efficiency = { m1: 20, m2: 20, m3: 20, m4: 20, m5: 20, m6: 20, m7: 20, m8: 20, m9: 20, m10: 20 };
   for (const id of Object.keys(scores)) {
     const result = evaluate(id, REFERENCE_BUILDS[id]);
     assert.equal(result.requirementScore, 80, id);
@@ -559,6 +585,33 @@ test('mission requirements keep their brief order and count', () => {
       'm5-db-write',
       'm5-p99',
       'm5-cost'
+    ],
+    m6: ['m6-media', 'm6-origin', 'm6-db-read', 'm6-p99', 'm6-cost'],
+    m7: ['m7-pipeline', 'm7-peak', 'm7-db-write', 'm7-p99', 'm7-cost'],
+    m8: [
+      'm8-cache',
+      'm8-peak',
+      'm8-db-read',
+      'm8-p99',
+      'm8-reliability',
+      'm8-cost'
+    ],
+    m9: [
+      'm9-pipeline',
+      'm9-reliability',
+      'm9-peak',
+      'm9-db-write',
+      'm9-p99',
+      'm9-cost'
+    ],
+    m10: [
+      'm10-media',
+      'm10-origin',
+      'm10-transcode',
+      'm10-peak',
+      'm10-db-read',
+      'm10-p99',
+      'm10-cost'
     ]
   };
   for (const id of Object.keys(expected)) {
@@ -569,3 +622,75 @@ test('mission requirements keep their brief order and count', () => {
     );
   }
 });
+
+// ---------------------------------------------------------------------------
+// Sprint 2: suggestFix
+// ---------------------------------------------------------------------------
+
+function suggest(id, build) {
+  return engine.suggestFix(levelById(id), build, components);
+}
+
+test('suggestFix: m1 without cache returns the cheapest single fix', () => {
+  const result = suggest('m1', { lb: 1, app: 2, sql: 1 });
+  assert.equal(result.found, true);
+  assert.equal(result.complete, true);
+  assert.deepEqual(
+    result.additions.map((addition) => addition.id),
+    ['cache']
+  );
+  assert.equal(result.costDelta, 250);
+  assert.equal(result.result.passed, true);
+  assert.equal(result.result.score, 100);
+  assert.deepEqual(result.unresolved, []);
+  assert.ok(result.delta.dbReadQps < 0);
+  assert.equal(result.delta.cost, 250);
+});
+
+test('suggestFix: m3 without queue and worker returns a two-component fix', () => {
+  const result = suggest('m3', { gateway: 1, lb: 1, app: 6, nosql: 1 });
+  assert.equal(result.found, true);
+  assert.equal(result.complete, true);
+  assert.deepEqual(
+    result.additions.map((addition) => addition.id).sort(),
+    ['queue', 'worker']
+  );
+  assert.equal(result.costDelta, 500);
+  assert.equal(result.result.passed, true);
+  assert.equal(result.result.metrics.dbWriteQps, 1800);
+});
+
+test('suggestFix: partial move is returned when no one- or two-part fix completes', () => {
+  const result = suggest('m1', { app: 1 });
+  assert.equal(result.found, true);
+  assert.equal(result.complete, false);
+  assert.ok(result.additions.length > 0);
+  assert.ok(result.unresolved.length > 0);
+  const passed = result.result.checks.filter((check) => check.pass).length;
+  assert.ok(passed > 1);
+});
+
+test('suggestFix: already-passing build returns not found', () => {
+  const result = suggest('m1', REFERENCE_BUILDS.m1);
+  assert.equal(result.found, false);
+  assert.equal(result.complete, false);
+  assert.equal(result.reason, 'already passing');
+  assert.deepEqual(result.additions, []);
+});
+
+test('suggestFix: no affordable improving move reports the current misses', () => {
+  const result = suggest('m1', { lb: 1, app: 2, cache: 1, sql: 1, nosql: 1 });
+  assert.equal(result.found, false);
+  assert.equal(result.reason, 'no affordable addition');
+  assert.deepEqual(result.unresolved, ['Monthly cost']);
+});
+
+test('suggestFix: deterministic and does not mutate the build', () => {
+  const build = { gateway: 1, lb: 1, app: 6, nosql: 1 };
+  const before = JSON.parse(JSON.stringify(build));
+  const first = engine.suggestFix(levelById('m3'), build, components);
+  const second = engine.suggestFix(levelById('m3'), build, components);
+  assert.deepEqual(first, second);
+  assert.deepEqual(build, before);
+});
+
