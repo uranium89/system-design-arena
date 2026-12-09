@@ -59,6 +59,18 @@ files to "fix" them; report the defect instead.
 7. Branch pushed, PR opened with `Closes #<issue>`, labels and milestone set.
 8. Reviewer verdict recorded before merge. Never merge red, never push to `main`.
 
+## Release checklist
+
+Every release PR must review `README.md` before merge.
+
+- Update the live URL and latest version.
+- Update the feature list when gameplay or the user-facing surface changes.
+- Add links for new sprint briefs and the release record.
+- Update commands, project layout, or screenshots when they no longer match the repo.
+- If the README needs no change, say so in the release PR body.
+
+A release is not done until the README describes the version that is live.
+
 ## Delivery rules
 
 - Story ID → issue → branch `story/<id>-<slug>` → PR → squash merge.
