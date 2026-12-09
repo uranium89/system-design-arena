@@ -1609,7 +1609,7 @@
     if (!result.passed && fix && !fix.found) {
       var none = document.createElement('p');
       none.className = 'fix-none';
-      none.textContent = 'Nothing affordable within budget. Free spend or remove a component to try again.';
+      none.textContent = 'Nothing affordable within budget. Free up budget or remove a component to try again.';
       checksSection.appendChild(none);
     }
 

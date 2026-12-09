@@ -19,7 +19,7 @@ and a 2px amber rail on the left edge (`--bw-accent`, inset, not the 4px verdict
 │ THE CHEAPEST FIX                       (eyebrow: mono micro, amber, +.12em)
 │ + Read Cache ×1                                $250/mo   (rows: name fs-sm, cost mono xs)
 │ DB read 2,850 → 712 QPS                         (delta: mono, after-value amber)
-│ +$250 · you $1,550 · par $1,400                 (see §5 cost line)
+│ +$250 → $1,400/mo · PAR $1,400                (see §5 cost line)
 │ Still missing: DB read · P99                    (partial variant only)
 │ [ Apply fix & rerun ]  [ Run it again ]         (primary + ghost)
 ```
@@ -35,7 +35,7 @@ Variants:
   Rerun to see the next bottleneck.`; primary button still enabled — a partial move is progress.
 - **absent** — `result.passed` or `found:false`. No card, no heading, no placeholder. When
   `found:false` on a failed run, the requirements section footer gains one muted line:
-  `Nothing affordable within budget. Free spend or remove a component to try again.`
+  `Nothing affordable within budget. Free up budget or remove a component to try again.`
   (`--fs-sm`, `--text-3`; not a card, not a heading).
 - **dense** — two additions + long component names + a long `unresolved` list must wrap, never
   clip: addition cost right-aligned via `display:flex; justify-content:space-between;
@@ -208,9 +208,9 @@ Fix card
 - Addition row: `+ {name} ×{count}` / `${cost}/mo`
 - Delta line: `{metric} {before} → {after} {unit}` (e.g. `DB read 2,850 → 712 QPS`)
 - `Still missing: {label} · {label}`
-- `+$250 · you $1,550 · par $1,400`
+- `+$250 → $1,400/mo · PAR $1,400`
 - `This closes {n} of {total} checks. Rerun to see the next bottleneck.`
-- `Nothing affordable within budget. Free spend or remove a component to try again.`
+- `Nothing affordable within budget. Free up budget or remove a component to try again.`
 - `Apply fix & rerun` → `Applying…`
 
 Prediction
